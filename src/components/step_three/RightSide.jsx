@@ -1,0 +1,246 @@
+import React, { useState } from 'react';
+import MenuOption from './rightside/MenuOption';
+import SolarOption from './rightside/SolarOption';
+import BatteryOption from './rightside/BatteryOption';
+import InverterOption from './rightside/InverterOption';
+import GiftOption from './rightside/GiftOption';
+
+const ChevronLeft = () => (
+  <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none">
+    <rect x="24" y="24" width="24" height="24" rx="5" transform="rotate(180 24 24)" fill="white"/>
+    <path
+      d="M12 2C6.47715 2 2 6.47715 2 12C2 17.5228 6.47715 22 12 22C17.5228 22 22 17.5228 22 12C22 6.47715 17.5228 2 12 2Z"
+      stroke="white"
+      strokeWidth="1.5"
+    />
+    <path
+      d="M13.5 16C13.5 16 10.5 13.054 10.5 12C10.5 10.9459 13.5 8 13.5 8"
+      stroke="#131927"
+      strokeWidth="1.5"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+    />
+  </svg>
+);
+
+const RightSide = ({ setIsHoveringUI, setIsDropdownOpen, activeTab, setActiveTab }) => {
+  const [hoveredTab, setHoveredTab] = useState(null);
+
+  const renderContent = () => {
+    switch (activeTab) {
+      case 'menu':    return <MenuOption type="content" />;
+      case 'solar':   return <SolarOption type="content" />;
+      case 'battery': return <BatteryOption type="content" />;
+      case 'leaf':    return <InverterOption type="content" />;
+      case 'gift':    return <GiftOption type="content" />;
+      default:        return null;
+    }
+  };
+
+  const handleTabClick = (id) => {
+    if (activeTab === id) {
+      setActiveTab(null);
+      if (setIsDropdownOpen) setIsDropdownOpen(false);
+    } else {
+      setActiveTab(id);
+      if (setIsDropdownOpen) {
+        if (id === 'menu' || id === 'gift') {
+          setIsDropdownOpen(false);
+        } else {
+          setIsDropdownOpen(true);
+        }
+      }
+    }
+  };
+
+  const getOptionStyle = (tabName) => {
+    const isActive = activeTab === tabName;
+    const isHovered = hoveredTab === tabName;
+
+    return {
+      display: 'flex',
+      width: '40px',
+      height: '40px',
+      padding: '8px',               // equal padding all sides → icon centered inside button
+      justifyContent: 'center',     // center icon horizontally in button
+      alignItems: 'center',         // center icon vertically in button
+      backgroundColor: isActive ? '#EEEFFF' : isHovered ? '#F8FAFC' : 'transparent',
+      borderRadius: '12px',
+      transition: 'all 0.2s ease-in-out',
+      cursor: 'pointer',
+      position: 'relative',
+      boxSizing: 'border-box',
+      flexShrink: 0,
+    };
+  };
+
+  const ActiveIndicator = ({ isActive }) => (
+    <div style={{
+      position: 'absolute',
+      right: '-10px',
+      top: '50%',
+      transform: isActive ? 'translateY(-50%) scaleY(1)' : 'translateY(-50%) scaleY(0)',
+      width: '4px',
+      height: '24px',
+      backgroundColor: '#4E61F6',
+      borderRadius: '33554400px 0 0 33554400px',
+      transition: 'all 0.3s cubic-bezier(0.4, 0, 0.2, 1)',
+      opacity: isActive ? 1 : 0,
+    }} />
+  );
+
+  const tabs = [
+    { id: 'menu',    Component: MenuOption },
+    { id: 'solar',   Component: SolarOption },
+    { id: 'battery', Component: BatteryOption },
+    { id: 'leaf',    Component: InverterOption },
+    { id: 'gift',    Component: GiftOption },
+  ];
+
+  return (
+    <div
+      style={mainWrapper}
+      onMouseEnter={() => setIsHoveringUI && setIsHoveringUI(true)}
+      onMouseLeave={() => {
+        setIsHoveringUI && setIsHoveringUI(false);
+        setHoveredTab(null);
+      }}
+    >
+      <div style={controlGroup}>
+
+        {/* Back button — vertically centered to icon bar via alignItems: center */}
+        <div
+          style={{
+            ...backTab,
+            opacity: activeTab ? 1 : 0.4,
+            cursor: activeTab ? 'pointer' : 'default',
+            backgroundColor: hoveredTab === 'back' && activeTab ? '#F8FAFC' : '#fff',
+          }}
+          onClick={() => {
+            setActiveTab(null);
+            if (setIsDropdownOpen) setIsDropdownOpen(false);
+          }}
+          onMouseEnter={() => setHoveredTab('back')}
+          onMouseLeave={() => setHoveredTab(null)}
+        >
+          <ChevronLeft />
+        </div>
+
+        {/*
+          Icon bar:
+          - display: flex
+          - width: 60px
+          - padding: 10px
+          - flex-direction: column
+          - align-items: center   ← centers the 40px button inside 60px bar
+          - gap: 20px
+          - border-radius: 12px
+          - border-right: 1px solid #F1F5F9
+          - background: #FFF
+        */}
+        <div style={iconBar}>
+          {tabs.map(({ id, Component }) => (
+            <div
+              key={id}
+              style={getOptionStyle(id)}
+              onClick={() => handleTabClick(id)}
+              onMouseEnter={() => setHoveredTab(id)}
+              onMouseLeave={() => setHoveredTab(null)}
+            >
+              {/* Icon: 24×24 centered inside 40×40 button */}
+              <div style={{
+                width: '24px',
+                height: '24px',
+                aspectRatio: '1/1',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                flexShrink: 0,
+              }}>
+                <Component isActive={activeTab === id} type="icon" />
+              </div>
+              <ActiveIndicator isActive={activeTab === id} />
+            </div>
+          ))}
+        </div>
+      </div>
+
+      {/* Details panel */}
+      <div style={{
+        ...detailsPanel,
+        width: activeTab ? '360px' : '0px',
+        opacity: activeTab ? 1 : 0,
+        transform: activeTab ? 'translateX(0)' : 'translateX(-20px)',
+        marginLeft: activeTab ? '12px' : '0px',
+        visibility: activeTab ? 'visible' : 'hidden',
+        pointerEvents: activeTab ? 'auto' : 'none',
+      }}>
+        <div style={{ width: '360px' }}>
+          {renderContent()}
+        </div>
+      </div>
+    </div>
+  );
+};
+
+// --- STYLES ---
+
+const mainWrapper = {
+  position: 'absolute',
+  right: '24px',
+  top: '20px',
+  zIndex: 4000,
+  display: 'flex',
+  flexDirection: 'row',
+  alignItems: 'flex-start',
+  pointerEvents: 'auto',
+  fontFamily: 'Urbanist, sans-serif',
+};
+
+const controlGroup = {
+  display: 'flex',
+  flexDirection: 'row',
+  alignItems: 'center', // back button centered to icon bar height
+  gap: '12px',
+};
+
+const backTab = {
+  width: '32px',
+  height: '36px',
+  backgroundColor: '#fff',
+  borderRadius: '8px',
+  display: 'flex',
+  alignItems: 'center',
+  justifyContent: 'center',
+  boxShadow: '0 4px 10px rgba(0,0,0,0.05)',
+  border: '1px solid #f1f5f9',
+  transition: 'all 0.2s ease',
+  zIndex: 15,
+  flexShrink: 0,
+};
+
+const iconBar = {
+  display: 'flex',
+  flexDirection: 'column',
+  alignItems: 'center',       // ← KEY FIX: centers 40px buttons inside 60px bar
+  width: '60px',
+  padding: '10px',
+  gap: '20px',
+  borderRadius: '12px',
+  borderRight: '1px solid #F1F5F9',
+  background: '#FFF',
+  boxShadow: '0 10px 30px rgba(0,0,0,0.08)',
+  boxSizing: 'border-box',
+  zIndex: 10,
+};
+
+const detailsPanel = {
+  backgroundColor: '#fff',
+  borderRadius: '12px',
+  boxShadow: '0 10px 40px rgba(0,0,0,0.1)',
+  border: '1px solid #f1f5f9',
+  overflow: 'hidden',
+  transition: 'all 0.4s cubic-bezier(0.175, 0.885, 0.32, 1.1)',
+};
+
+export default RightSide;
