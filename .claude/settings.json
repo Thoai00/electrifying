@@ -1,0 +1,22 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(python -c ' *)",
+      "Bash(python3 -c ' *)",
+      "Bash(node -e ' *)",
+      "Bash(md5sum /tmp/tile_21.jpg /tmp/tile_22.jpg /tmp/tile_19.jpg /tmp/tile_20.jpg)",
+      "Read(//tmp/**)",
+      "Skill(run)",
+      "Skill(run:*)",
+      "Bash(chromium-cli --help)",
+      "Bash(\"/c/Program Files/Google/Chrome/Application/chrome.exe\" --headless=new --disable-gpu --no-sandbox --screenshot=smoke.png --window-size=1280,800 --virtual-time-budget=8000 \"http://localhost:5174\")",
+      "Read(//c/Users/ASUS/AppData/Local/Temp/**)",
+      "Bash(pkill -f \"vite\")",
+      "Bash(netstat -ano)",
+      "Bash(curl -s \"https://api.nearmap.com/coverage/v2/point/151.2093,-33.8688?apikey=ZDk1YjU0NjMtMzM0ZC00YzViLTkyOGQtY2U0NzQ2YWJhOGMz&limit=3&fields=id,captureDate,firstPhotoTime,lastPhotoTime,resources\")",
+      "Bash(powershell -Command \"Stop-Process -Id 14384 -Force\")",
+      "Bash(powershell -Command \"Stop-Process -Id 6848 -Force\")",
+      "Bash(timeout 20 npm view playwright version)"
+    ]
+  }
+}

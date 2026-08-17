@@ -5,31 +5,51 @@ import BatteryOption from './rightside/BatteryOption';
 import InverterOption from './rightside/InverterOption';
 import GiftOption from './rightside/GiftOption';
 
+// ─── Each tab has its own Figma-specified panel width ─────────────────────────
+const TAB_WIDTHS = {
+  menu:    '324px',
+  solar:   '324px',
+  battery: '325px',
+  leaf:    '324px',
+  gift:    '497px',
+};
+
 const ChevronLeft = () => (
   <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none">
     <rect x="24" y="24" width="24" height="24" rx="5" transform="rotate(180 24 24)" fill="white"/>
-    <path
-      d="M12 2C6.47715 2 2 6.47715 2 12C2 17.5228 6.47715 22 12 22C17.5228 22 22 17.5228 22 12C22 6.47715 17.5228 2 12 2Z"
-      stroke="white"
-      strokeWidth="1.5"
-    />
-    <path
-      d="M13.5 16C13.5 16 10.5 13.054 10.5 12C10.5 10.9459 13.5 8 13.5 8"
-      stroke="#131927"
-      strokeWidth="1.5"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-    />
+    <path d="M12 2C6.47715 2 2 6.47715 2 12C2 17.5228 6.47715 22 12 22C17.5228 22 22 17.5228 22 12C22 6.47715 17.5228 2 12 2Z" stroke="white" strokeWidth="1.5"/>
+    <path d="M13.5 16C13.5 16 10.5 13.054 10.5 12C10.5 10.9459 13.5 8 13.5 8" stroke="#131927" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round"/>
   </svg>
 );
 
-const RightSide = ({ setIsHoveringUI, setIsDropdownOpen, activeTab, setActiveTab }) => {
+const RightSide = ({
+  setIsHoveringUI, setIsDropdownOpen, activeTab, setActiveTab, roofAzimuth, roofPitch, onSolarSettingsChange,
+  recommendedTilt, recommendedDualTilt, recommendedAzimuth,
+  defaultMounting, defaultTilt, defaultOrientation, defaultAzimuth,
+  editingArrayId, editingMounting, editingTilt, editingOrientation, editingAzimuth,
+  product, defaultProduct, onProductChange,
+  lat, shadingLossPct, solarInsights,
+}) => {
   const [hoveredTab, setHoveredTab] = useState(null);
 
   const renderContent = () => {
     switch (activeTab) {
       case 'menu':    return <MenuOption type="content" />;
-      case 'solar':   return <SolarOption type="content" />;
+      case 'solar':
+        return (
+          <SolarOption
+            // Remounts whenever the thing being edited changes (a different
+            // array gets selected, or the selection is cleared back to
+            // "defaults for next placement") so its fields re-seed cleanly.
+            key={editingArrayId || 'defaults'}
+            type="content" roofAzimuth={roofAzimuth} roofPitch={roofPitch} onSettingsChange={onSolarSettingsChange}
+            recommendedTilt={recommendedTilt} recommendedDualTilt={recommendedDualTilt} recommendedAzimuth={recommendedAzimuth}
+            defaultMounting={defaultMounting} defaultTilt={defaultTilt} defaultOrientation={defaultOrientation} defaultAzimuth={defaultAzimuth}
+            editingArrayId={editingArrayId} editingMounting={editingMounting} editingTilt={editingTilt} editingOrientation={editingOrientation} editingAzimuth={editingAzimuth}
+            product={product} defaultProduct={defaultProduct} onProductChange={onProductChange}
+            lat={lat} shadingLossPct={shadingLossPct} solarInsights={solarInsights}
+          />
+        );
       case 'battery': return <BatteryOption type="content" />;
       case 'leaf':    return <InverterOption type="content" />;
       case 'gift':    return <GiftOption type="content" />;
@@ -43,27 +63,20 @@ const RightSide = ({ setIsHoveringUI, setIsDropdownOpen, activeTab, setActiveTab
       if (setIsDropdownOpen) setIsDropdownOpen(false);
     } else {
       setActiveTab(id);
-      if (setIsDropdownOpen) {
-        if (id === 'menu' || id === 'gift') {
-          setIsDropdownOpen(false);
-        } else {
-          setIsDropdownOpen(true);
-        }
-      }
+      if (setIsDropdownOpen) setIsDropdownOpen(id !== 'menu' && id !== 'gift');
     }
   };
 
   const getOptionStyle = (tabName) => {
-    const isActive = activeTab === tabName;
+    const isActive  = activeTab === tabName;
     const isHovered = hoveredTab === tabName;
-
     return {
       display: 'flex',
       width: '40px',
       height: '40px',
-      padding: '8px',               // equal padding all sides → icon centered inside button
-      justifyContent: 'center',     // center icon horizontally in button
-      alignItems: 'center',         // center icon vertically in button
+      padding: '8px',
+      justifyContent: 'center',
+      alignItems: 'center',
       backgroundColor: isActive ? '#EEEFFF' : isHovered ? '#F8FAFC' : 'transparent',
       borderRadius: '12px',
       transition: 'all 0.2s ease-in-out',
@@ -97,6 +110,8 @@ const RightSide = ({ setIsHoveringUI, setIsDropdownOpen, activeTab, setActiveTab
     { id: 'gift',    Component: GiftOption },
   ];
 
+  const panelWidth = activeTab ? TAB_WIDTHS[activeTab] : '0px';
+
   return (
     <div
       style={mainWrapper}
@@ -108,7 +123,7 @@ const RightSide = ({ setIsHoveringUI, setIsDropdownOpen, activeTab, setActiveTab
     >
       <div style={controlGroup}>
 
-        {/* Back button — vertically centered to icon bar via alignItems: center */}
+        {/* Back button */}
         <div
           style={{
             ...backTab,
@@ -123,40 +138,16 @@ const RightSide = ({ setIsHoveringUI, setIsDropdownOpen, activeTab, setActiveTab
           onMouseEnter={() => setHoveredTab('back')}
           onMouseLeave={() => setHoveredTab(null)}
         >
-          <ChevronLeft />
+          <div style={{ width: '24px', height: '24px', borderRadius: '5px', transform: 'rotate(-180deg)', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
+            <ChevronLeft />
+          </div>
         </div>
 
-        {/*
-          Icon bar:
-          - display: flex
-          - width: 60px
-          - padding: 10px
-          - flex-direction: column
-          - align-items: center   ← centers the 40px button inside 60px bar
-          - gap: 20px
-          - border-radius: 12px
-          - border-right: 1px solid #F1F5F9
-          - background: #FFF
-        */}
+        {/* Icon bar */}
         <div style={iconBar}>
           {tabs.map(({ id, Component }) => (
-            <div
-              key={id}
-              style={getOptionStyle(id)}
-              onClick={() => handleTabClick(id)}
-              onMouseEnter={() => setHoveredTab(id)}
-              onMouseLeave={() => setHoveredTab(null)}
-            >
-              {/* Icon: 24×24 centered inside 40×40 button */}
-              <div style={{
-                width: '24px',
-                height: '24px',
-                aspectRatio: '1/1',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                flexShrink: 0,
-              }}>
+            <div key={id} style={getOptionStyle(id)} onClick={() => handleTabClick(id)} onMouseEnter={() => setHoveredTab(id)} onMouseLeave={() => setHoveredTab(null)}>
+              <div style={{ width: '20px', height: '20px', marginTop: '4px', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
                 <Component isActive={activeTab === id} type="icon" />
               </div>
               <ActiveIndicator isActive={activeTab === id} />
@@ -165,17 +156,30 @@ const RightSide = ({ setIsHoveringUI, setIsDropdownOpen, activeTab, setActiveTab
         </div>
       </div>
 
-      {/* Details panel */}
+      {/*
+        ── Details panel ──
+        Height is capped at calc(100vh - 220px) to ensure it never overlaps
+        the MapToolbar at the bottom or the UpperProgressBar at the top.
+      */}
       <div style={{
         ...detailsPanel,
-        width: activeTab ? '360px' : '0px',
-        opacity: activeTab ? 1 : 0,
-        transform: activeTab ? 'translateX(0)' : 'translateX(-20px)',
-        marginLeft: activeTab ? '12px' : '0px',
-        visibility: activeTab ? 'visible' : 'hidden',
-        pointerEvents: activeTab ? 'auto' : 'none',
+        width:      activeTab ? panelWidth : '0px',
+        maxHeight:  activeTab ? 'calc(100vh - 220px)' : '0px',
+        opacity:    activeTab ? 1          : 0,
+        transform:  activeTab ? 'translateX(0)' : 'translateX(-20px)',
+        marginLeft: activeTab ? '12px'     : '0px',
+        visibility: activeTab ? 'visible'  : 'hidden',
+        pointerEvents: activeTab ? 'auto'  : 'none',
       }}>
-        <div style={{ width: '360px' }}>
+        <div style={{
+          width: panelWidth,
+          maxHeight: 'calc(100vh - 220px)',
+          overflowY: 'auto',
+          overflowX: 'hidden',
+          boxSizing: 'border-box',
+          scrollbarWidth: 'thin',
+          scrollbarColor: '#E2E8F0 transparent',
+        }}>
           {renderContent()}
         </div>
       </div>
@@ -183,13 +187,14 @@ const RightSide = ({ setIsHoveringUI, setIsDropdownOpen, activeTab, setActiveTab
   );
 };
 
-// --- STYLES ---
+// ─── STYLES ───────────────────────────────────────────────────────────────────
 
 const mainWrapper = {
   position: 'absolute',
   right: '24px',
-  top: '20px',
-  zIndex: 4000,
+  top: '16px',               // tighter top, matches LeftSide
+  // ── FIX: z-index 5500 — above MapToolbar (5000) ──────────────────────────
+  zIndex: 5500,
   display: 'flex',
   flexDirection: 'row',
   alignItems: 'flex-start',
@@ -200,7 +205,7 @@ const mainWrapper = {
 const controlGroup = {
   display: 'flex',
   flexDirection: 'row',
-  alignItems: 'center', // back button centered to icon bar height
+  alignItems: 'center',
   gap: '12px',
 };
 
@@ -222,7 +227,7 @@ const backTab = {
 const iconBar = {
   display: 'flex',
   flexDirection: 'column',
-  alignItems: 'center',       // ← KEY FIX: centers 40px buttons inside 60px bar
+  alignItems: 'center',
   width: '60px',
   padding: '10px',
   gap: '20px',
@@ -240,7 +245,14 @@ const detailsPanel = {
   boxShadow: '0 10px 40px rgba(0,0,0,0.1)',
   border: '1px solid #f1f5f9',
   overflow: 'hidden',
-  transition: 'all 0.4s cubic-bezier(0.175, 0.885, 0.32, 1.1)',
+  transition: [
+    'width 0.4s cubic-bezier(0.175, 0.885, 0.32, 1.1)',
+    'max-height 0.4s cubic-bezier(0.175, 0.885, 0.32, 1.1)',
+    'opacity 0.3s ease',
+    'transform 0.4s cubic-bezier(0.175, 0.885, 0.32, 1.1)',
+    'margin-left 0.4s ease',
+    'visibility 0s',
+  ].join(', '),
 };
 
 export default RightSide;

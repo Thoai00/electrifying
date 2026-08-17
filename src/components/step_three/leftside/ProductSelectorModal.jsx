@@ -1,4 +1,5 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect } from 'react';
+import { CATEGORY_DATA } from '../../../data/productCatalog';
 
 const font = 'Urbanist, sans-serif';
 
@@ -128,12 +129,13 @@ const ProductThumb = ({ name }) => (
 );
 
 // ─── Main Component ───────────────────────────────────────────────────────────
-const ProductSelectorModal = ({ isOpen, onClose, onProductSelected }) => {
+const ProductSelectorModal = ({ isOpen, onClose, onProductSelected, activeTab }) => {
+  const category = CATEGORY_DATA[activeTab] ? activeTab : 'solar';
+  const catData  = CATEGORY_DATA[category];
+
   const [searchTerm, setSearchTerm] = useState('');
   const [currentPage, setCurrentPage] = useState(1);
   const itemsPerPage = 7;
-  const [selectedRows, setSelectedRows] = useState(new Set());
-  const [pendingProduct, setPendingProduct] = useState(null);
 
   const [expandedSections, setExpandedSections] = useState({
     stock: true, brand: true, warranty: true, rating: true,
@@ -143,16 +145,14 @@ const ProductSelectorModal = ({ isOpen, onClose, onProductSelected }) => {
     stock: 'All Stock', brands: ['All'], warranty: ['All'], rating: ['All'],
   });
 
-  const products = [
-    { id: 1, name: "SolarEdge Home Battery DSH", updated: "10/15/2023", brand: "Trina Solar",  model: "TSM-440NEG9R.28", specs: "440W · N-Type",  price: 280,   cost: 210,  status: "In Stock",     warranty: "10 years", rating: "2kW - 3kW" },
-    { id: 2, name: "Fronius Primo 475W Panel",   updated: "11/11/2023", brand: "Fronius",      model: "Primo 5.0-1",     specs: "475W · N-Type",  price: 280,   cost: 210,  status: "In Stock",     warranty: "5 years",  rating: "3kW - 5kW" },
-    { id: 3, name: "Jinko Eagle 5kW Hybrid",     updated: "08/10/2023", brand: "Jinko Solar",  model: "JKM475N-60HL4",   specs: "5kW · Hybrid",   price: 1950,  cost: 1400, status: "In Stock",     warranty: "10 years", rating: "3kW - 5kW" },
-    { id: 4, name: "Tesla Powerwall 2",          updated: "11/11/2023", brand: "Tesla",        model: "PW2-1",           specs: "13.5kWh",        price: 10500, cost: 9000, status: "In Stock",     warranty: "10 years", rating: "3kW - 5kW" },
-    { id: 5, name: "SolarEdge Symo 10kW",        updated: "09/20/2023", brand: "Fronius",      model: "Symo 10.0",       specs: "10kW",           price: 2100,  cost: 1800, status: "Out of Stock", warranty: "5 years",  rating: "3kW - 5kW" },
-    { id: 6, name: "Jinko Tiger Pro 400W",       updated: "10/05/2023", brand: "Jinko Solar",  model: "JKM400",          specs: "400W",           price: 250,   cost: 190,  status: "In Stock",     warranty: "10 years", rating: "< 2kW"    },
-    { id: 7, name: "Trina Vertex S 400W",        updated: "12/01/2023", brand: "Trina Solar",  model: "TSM-DE09",        specs: "400W",           price: 260,   cost: 200,  status: "In Stock",     warranty: "5 years",  rating: "< 2kW"    },
-    { id: 8, name: "Fronius Smart Meter 63A",    updated: "01/15/2024", brand: "Fronius",      model: "63A-3",           specs: "Three Phase",    price: 400,   cost: 320,  status: "In Stock",     warranty: "10 years", rating: "< 2kW"    },
-  ];
+  // Reset all state when the category changes so filters from one tab don't bleed into another
+  useEffect(() => {
+    setSearchTerm('');
+    setCurrentPage(1);
+    setFilters({ stock: 'All Stock', brands: ['All'], warranty: ['All'], rating: ['All'] });
+  }, [category]);
+
+  const products = catData.products;
 
   const filteredProducts = useMemo(() => {
     return products.filter(p => {
@@ -190,21 +190,10 @@ const ProductSelectorModal = ({ isOpen, onClose, onProductSelected }) => {
     setCurrentPage(1);
   };
 
-  const toggleRowSelect = (product) => {
-    setSelectedRows(prev => {
-      const next = new Set(prev);
-      next.has(product.id) ? next.delete(product.id) : next.add(product.id);
-      return next;
-    });
-    setPendingProduct(prev => prev?.id === product.id ? null : product);
-  };
-
-  // "Place on Map" button
-  const handlePlaceOnMap = () => {
-    if (!pendingProduct) return;
-    if (onProductSelected) {
-      onProductSelected(pendingProduct);
-    }
+  // Picking a product immediately hands it to the map flow (single choice —
+  // no separate "Place on Map" step, and no multi-row selection).
+  const handleSelectProduct = (product) => {
+    onProductSelected?.(product);
   };
 
   const statusBadgeStyle = (status) => {
@@ -277,44 +266,12 @@ const ProductSelectorModal = ({ isOpen, onClose, onProductSelected }) => {
         }}>
           <div>
             <h2 style={{ margin: 0, fontFamily: font, fontSize: '20px', fontWeight: 700, color: '#131927' }}>
-              Select Solar Panel
+              {catData.title}
             </h2>
             <p style={{ margin: '2px 0 0', fontFamily: font, fontSize: '13px', color: '#718096' }}>
-              Choose a product to place on the roof map
+              {catData.subtitle}
             </p>
           </div>
-          {pendingProduct && (
-            <div style={{
-              display: 'flex', alignItems: 'center', gap: '12px',
-              background: '#f0f3ff', padding: '10px 16px', borderRadius: '12px',
-              border: '1px solid #c7d0fd',
-            }}>
-              <SolarPanelPreview width={40} height={55} />
-              <div>
-                <div style={{ fontSize: '13px', fontWeight: 700, color: '#131927' }}>{pendingProduct.name}</div>
-                <div style={{ fontSize: '12px', color: '#718096' }}>{pendingProduct.specs} · ${pendingProduct.price}</div>
-              </div>
-              <button
-                onClick={handlePlaceOnMap}
-                style={{
-                  display: 'flex', alignItems: 'center', gap: '6px',
-                  padding: '10px 20px', borderRadius: '12px', border: 'none',
-                  background: '#4E61F6', color: '#fff', cursor: 'pointer',
-                  fontFamily: font, fontSize: '14px', fontWeight: 600,
-                  boxShadow: '0 4px 12px rgba(78,97,246,0.35)',
-                  transition: 'transform 0.1s',
-                }}
-                onMouseOver={e => e.currentTarget.style.transform = 'scale(1.02)'}
-                onMouseOut={e => e.currentTarget.style.transform = 'scale(1)'}
-              >
-                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="white" strokeWidth="2.5" strokeLinecap="round">
-                  <path d="M12 2C8.13 2 5 5.13 5 9c0 5.25 7 13 7 13s7-7.75 7-13c0-3.87-3.13-7-7-7z"/>
-                  <circle cx="12" cy="9" r="2.5" fill="white" stroke="none"/>
-                </svg>
-                Place on Map
-              </button>
-            </div>
-          )}
         </div>
 
         {/* BODY */}
@@ -341,19 +298,19 @@ const ProductSelectorModal = ({ isOpen, onClose, onProductSelected }) => {
             </FilterSection>
 
             <FilterSection title="Brand" sectionKey="brand" expanded={expandedSections.brand} onToggle={toggleSection}>
-              {['All', 'Jinko Solar', 'Fronius', 'Tesla', 'Trina Solar'].map(b => (
+              {catData.brands.map(b => (
                 <CheckboxOption key={b} label={b} checked={filters.brands.includes(b)} onClick={() => handleCheckbox('brands', b)} />
               ))}
             </FilterSection>
 
             <FilterSection title="Warranty" sectionKey="warranty" expanded={expandedSections.warranty} onToggle={toggleSection}>
-              {['All', '10 years', '5 years'].map(w => (
+              {catData.warranties.map(w => (
                 <CheckboxOption key={w} label={w} checked={filters.warranty.includes(w)} onClick={() => handleCheckbox('warranty', w)} />
               ))}
             </FilterSection>
 
             <FilterSection title="Rating" sectionKey="rating" expanded={expandedSections.rating} onToggle={toggleSection}>
-              {['All', '< 2kW', '2kW - 3kW', '3kW - 5kW'].map(r => (
+              {catData.ratings.map(r => (
                 <CheckboxOption key={r} label={r} checked={filters.rating.includes(r)} onClick={() => handleCheckbox('rating', r)} />
               ))}
             </FilterSection>
@@ -419,14 +376,11 @@ const ProductSelectorModal = ({ isOpen, onClose, onProductSelected }) => {
                       </tr>
                     </thead>
                     <tbody>
-                      {currentItems.map((p) => {
-                        const isSelected = selectedRows.has(p.id);
-                        return (
+                      {currentItems.map((p) => (
                           <tr
                             key={p.id}
                             style={{
                               borderBottom: '1px solid #F1F5F9',
-                              background: isSelected ? 'rgba(78,97,246,0.04)' : 'transparent',
                               transition: 'background 0.15s',
                             }}
                           >
@@ -434,7 +388,7 @@ const ProductSelectorModal = ({ isOpen, onClose, onProductSelected }) => {
                               <div style={{ display: 'flex', gap: '10px', alignItems: 'center' }}>
                                 <ProductThumb name={p.name} />
                                 <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
-                                  <span style={{ color: '#131927', fontSize: '14px', fontWeight: isSelected ? 600 : 400, lineHeight: '20px' }}>{p.name}</span>
+                                  <span style={{ color: '#131927', fontSize: '14px', fontWeight: 400, lineHeight: '20px' }}>{p.name}</span>
                                   <span style={{ color: '#718096', fontSize: '12px', fontWeight: 400, lineHeight: '16px' }}>Updated {p.updated}</span>
                                 </div>
                               </div>
@@ -454,13 +408,12 @@ const ProductSelectorModal = ({ isOpen, onClose, onProductSelected }) => {
                               <div style={statusBadgeStyle(p.status)}>{p.status}</div>
                             </td>
                             <td style={{ padding: '10px 8px', textAlign: 'center' }}>
-                              <button onClick={() => toggleRowSelect(p)} style={selectBtnStyle(isSelected)}>
-                                {isSelected ? '✓ Selected' : 'Select'}
+                              <button onClick={() => handleSelectProduct(p)} style={selectBtnStyle(false)}>
+                                Select
                               </button>
                             </td>
                           </tr>
-                        );
-                      })}
+                      ))}
                       {currentItems.length === 0 && (
                         <tr>
                           <td colSpan={6} style={{ textAlign: 'center', padding: '48px', color: '#718096', fontSize: '14px' }}>

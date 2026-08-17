@@ -1,245 +1,238 @@
 import React from 'react';
 
 /**
- * UpperProgressBar Component
- * @param {number} currentStep - The current active step number (1 through 4)
- * @param {number} totalSteps - Total number of steps
- * @param {function} onClose - Callback for the 'X' button
- * @param {function} onSaveDraft - Callback for the 'Save Draft' button
+ * UpperProgressBar
+ *
+ * Shows 4 phase groups regardless of how many internal steps there are:
+ *   Group 1 "Customer & Site"  → steps 1-3
+ *   Group 2 "Roof & Design"    → steps 4-5
+ *   Group 3 "System Config"    → steps 6-8
+ *   Group 4 "Financials"       → step  9
  */
-const UpperProgressBar = ({ currentStep = 1, totalSteps = 4, onClose, onSaveDraft }) => {
-  
-  // Calculate progress percentage for the blue line
-  const progressPercentage = (currentStep / totalSteps) * 100;
 
-  const steps = [
-    { number: 1, label: 'Customer & Site', icon: (color) => (
-      <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16" fill="none">
-        <path d="M4.38505 10.3208C3.44187 10.8824 0.968909 12.0291 2.47511 13.4641C3.21088 14.165 4.03033 14.6664 5.06058 14.6664H10.9394C11.9697 14.6664 12.7891 14.165 13.5249 13.4641C15.0311 12.0291 12.5581 10.8824 11.6149 10.3208C9.4032 9.00376 6.5968 9.00376 4.38505 10.3208Z" stroke={color} strokeLinecap="round" strokeLinejoin="round"/>
-        <path d="M11 4.33301C11 5.98986 9.65687 7.33301 8 7.33301C6.34315 7.33301 5 5.98986 5 4.33301C5 2.67615 6.34315 1.33301 8 1.33301C9.65687 1.33301 11 2.67615 11 4.33301Z" stroke={color} strokeLinecap="round" strokeLinejoin="round"/>
+const GROUPS = [
+  {
+    id: 1,
+    label: 'Customer & Site',
+    steps: [1, 2, 3],
+    icon: (color) => (
+      <svg width="16" height="16" viewBox="0 0 16 16" fill="none" xmlns="http://www.w3.org/2000/svg">
+        <path d="M4.385 10.321C3.442 10.882 0.969 12.029 2.475 13.464C3.211 14.165 4.03 14.666 5.061 14.666H10.94C11.97 14.666 12.789 14.165 13.525 13.464C15.031 12.029 12.558 10.882 11.615 10.321C9.403 9.004 6.597 9.004 4.385 10.321Z" stroke={color} strokeWidth="1.2" strokeLinecap="round" strokeLinejoin="round"/>
+        <path d="M11 4.333C11 5.99 9.657 7.333 8 7.333C6.343 7.333 5 5.99 5 4.333C5 2.676 6.343 1.333 8 1.333C9.657 1.333 11 2.676 11 4.333Z" stroke={color} strokeWidth="1.2" strokeLinecap="round" strokeLinejoin="round"/>
       </svg>
-    )},
-    { number: 2, label: 'Roof & Design', icon: (color) => (
-      <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16" fill="none">
-        <path d="M11.3337 8.00033C11.3337 9.84126 9.84126 11.3337 8.00033 11.3337C6.15938 11.3337 4.66699 9.84126 4.66699 8.00033C4.66699 6.15938 6.15938 4.66699 8.00033 4.66699C9.84126 4.66699 11.3337 6.15938 11.3337 8.00033Z" stroke={color} strokeLinecap="round" strokeLinejoin="round"/>
-        <path d="M7.997 2H8.003M7.9974 14H8.0034M12.2392 3.75733H12.2452M3.75606 12.2427H3.76205M3.75606 3.75765H3.76205M12.2388 12.243H12.2448M13.994 8.0004H14M2 8.0004H2.00599" stroke={color} strokeLinecap="round" strokeLinejoin="round"/>
+    ),
+  },
+  {
+    id: 2,
+    label: 'Roof & Design',
+    steps: [4, 5],
+    icon: (color) => (
+      <svg width="16" height="16" viewBox="0 0 16 16" fill="none" xmlns="http://www.w3.org/2000/svg">
+        <circle cx="8" cy="8" r="2.667" stroke={color} strokeWidth="1.2" strokeLinecap="round"/>
+        <path d="M8 2V1M8 15v-1M2 8H1M15 8h-1M3.757 3.757l-.707-.707M13.657 13.657l-.707-.707M3.757 12.243l-.707.707M13.657 2.343l-.707.707" stroke={color} strokeWidth="1.2" strokeLinecap="round"/>
       </svg>
-    )},
-    { number: 3, label: 'System Config', icon: (color) => (
-       <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16" fill="none">
-         <path d="M14.212 4.76125L13.8829 4.19019C13.6341 3.7583 13.5097 3.54236 13.2979 3.45625C13.0862 3.37014 12.8467 3.43809 12.3679 3.57398L11.5544 3.80311C11.2487 3.87362 10.9279 3.83362 10.6487 3.69019L10.4241 3.56061C10.1847 3.40728 10.0006 3.18121 9.89866 2.91549L9.67606 2.25057C9.52966 1.81055 9.45646 1.59055 9.28219 1.46471C9.10799 1.33887 8.87652 1.33887 8.41359 1.33887H7.67039C7.20753 1.33887 6.97606 1.33887 6.80179 1.46471C6.62756 1.59055 6.55436 1.81055 6.40798 2.25057L6.18534 2.91549C6.08342 3.18121 5.89929 3.40728 5.6599 3.56061L5.43532 3.69019C5.15615 3.83362 4.83538 3.87362 4.52964 3.80311L3.71616 3.57398C3.23726 3.43809 2.99782 3.37014 2.7861 3.45625C2.57438 3.54236 2.44996 3.7583 2.20109 4.19019L1.87204 4.76125C1.63876 5.16609 1.52212 5.36851 1.54476 5.58399C1.5674 5.79947 1.72354 5.97311 2.03583 6.32041L2.72319 7.08886C2.89119 7.30153 3.01046 7.67219 3.01046 8.00546C3.01046 8.33886 2.89123 8.70939 2.72321 8.92213L2.03583 9.69059C1.72354 10.0379 1.5674 10.2115 1.54476 10.4271C1.52212 10.6425 1.63876 10.8449 1.87204 11.2497L2.20108 11.8208C2.44994 12.2527 2.57438 12.4687 2.7861 12.5547C2.99782 12.6409 3.23727 12.5729 3.71617 12.437L4.52962 12.2079C4.83541 12.1373 5.15624 12.1774 5.43544 12.3209L5.65999 12.4505C5.89933 12.6038 6.08342 12.8298 6.18532 13.0955L6.40798 13.7605C6.55436 14.2005 6.62756 14.4205 6.80179 14.5464C6.97606 14.6722 7.20753 14.6722 7.67039 14.6722H8.41359C8.87652 14.6722 9.10799 14.6722 9.28219 14.5464C9.45646 14.4205 9.52966 14.2005 9.67606 13.7605L9.89873 13.0955C10.0006 12.8298 10.1847 12.6038 10.4241 12.4505L10.6486 12.3209C10.9278 12.1774 11.2486 12.1373 11.5544 12.2079L12.3679 12.437C12.8467 12.5729 13.0862 12.6409 13.2979 12.5547C13.5097 12.4687 13.6341 12.2527 13.8829 11.8208L14.212 11.2497C14.4453 10.8449 14.5619 10.6425 14.5393 10.4271C14.5166 10.2115 14.3605 10.0379 14.0482 9.69059L13.3608 8.92213C13.1928 8.70939 13.0735 8.33886 13.0735 8.00546C13.0735 7.67219 13.1929 7.30153 13.3608 7.08886L14.0482 6.32041C14.3605 5.97311 14.5166 5.79947 14.5393 5.58399C14.5166 5.36851 14.4453 5.16609 14.212 4.76125Z" stroke={color} strokeLinecap="round" strokeLinejoin="round"/>
-         <path d="M10.3463 8.00033C10.3463 9.28899 9.30167 10.3337 8.013 10.3337C6.72433 10.3337 5.67969 9.28899 5.67969 8.00033C5.67969 6.71166 6.72433 5.66699 8.013 5.66699C9.30167 5.66699 10.3463 6.71166 10.3463 8.00033Z" stroke={color} strokeLinecap="round" strokeLinejoin="round"/>
-       </svg>
-    )},
-    { number: 4, label: 'Financials', icon: (color) => (
-      <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16" fill="none">
-        <path d="M11.9725 5.59259C11.9725 4.16074 10.1941 3 8.00033 3C5.80653 3 4.02811 4.16074 4.02811 5.59259C4.02811 7.02447 5.11144 7.8148 8.00033 7.8148C10.8892 7.8148 12.3337 8.55553 12.3337 10.4074C12.3337 12.2593 10.3936 13 8.00033 13C5.60709 13 3.66699 11.8393 3.66699 10.4074" stroke={color} strokeLinecap="round" strokeLinejoin="round"/>
-        <path d="M8.33301 1.66699V2.80699M8.33301 14.3337V13.1937" stroke={color} strokeLinecap="round" strokeLinejoin="round"/>
+    ),
+  },
+  {
+    id: 3,
+    label: 'System Config',
+    steps: [6, 7, 8],
+    icon: (color) => (
+      <svg width="16" height="16" viewBox="0 0 16 16" fill="none" xmlns="http://www.w3.org/2000/svg">
+        <path d="M8 10a2 2 0 100-4 2 2 0 000 4z" stroke={color} strokeWidth="1.2" strokeLinecap="round" strokeLinejoin="round"/>
+        <path d="M13.333 8a5.333 5.333 0 01-.053.733l1.587 1.24-1.334 2.307-1.946-.654a5.32 5.32 0 01-1.267.733l-.32 2.041H8l-.32-2.04a5.32 5.32 0 01-1.267-.734l-1.946.654L3.133 9.973l1.587-1.24A5.333 5.333 0 014.667 8c0-.247.018-.491.053-.733L3.133 6.027l1.334-2.307 1.946.654a5.32 5.32 0 011.267-.733L8 1.6h1.333l.32 2.04a5.32 5.32 0 011.267.734l1.946-.654 1.334 2.307-1.587 1.24c.035.242.053.486.053.733z" stroke={color} strokeWidth="1.2" strokeLinecap="round" strokeLinejoin="round"/>
       </svg>
-    )}
-  ];
+    ),
+  },
+  {
+    id: 4,
+    label: 'Financials',
+    steps: [9],
+    icon: (color) => (
+      <svg width="16" height="16" viewBox="0 0 16 16" fill="none" xmlns="http://www.w3.org/2000/svg">
+        <path d="M8 1.333v1.334M8 13.333v1.334" stroke={color} strokeWidth="1.2" strokeLinecap="round"/>
+        <path d="M11.333 4.889C11.333 3.845 9.84 3 8 3S4.667 3.845 4.667 4.889c0 1.044.889 1.778 3.333 1.778 2.444 0 3.333.889 3.333 2.222S10.187 11 8 11s-3.333-.845-3.333-1.889" stroke={color} strokeWidth="1.2" strokeLinecap="round"/>
+      </svg>
+    ),
+  },
+];
+
+const CheckIcon = () => (
+  <svg width="14" height="14" viewBox="0 0 16 16" fill="none">
+    <circle cx="8" cy="8" r="7" stroke="#22C55E" strokeWidth="1.3"/>
+    <path d="M5 8l2.3 2.3L11 5.5" stroke="#22C55E" strokeWidth="1.3" strokeLinecap="round" strokeLinejoin="round"/>
+  </svg>
+);
+
+const UpperProgressBar = ({ currentStep = 1, onClose, onSaveDraft }) => {
+
+  const activeGroup = GROUPS.find(g => g.steps.includes(currentStep)) ?? GROUPS[0];
+  const activeGroupId = activeGroup.id;
 
   return (
-    <div style={mainContainerStyle}>
-      {/* Top Flex Layout */}
-      <div style={navigationRowStyle}>
-        
-        {/* LEFT SECTION */}
-        <div style={leftSectionStyle}>
-          <button onClick={onClose} style={closeButtonStyle}>
-            <svg width="24" height="24" viewBox="0 0 24 24" fill="none">
-              <path d="M18 6L6 18" stroke="#90A1B9" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"/>
-              <path d="M6 6L18 18" stroke="#90A1B9" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"/>
+    <div style={wrapStyle}>
+      {/* ── Navigation row ── */}
+      <div style={rowStyle}>
+
+        {/* LEFT: close + project title */}
+        <div style={leftStyle}>
+          <button onClick={onClose} style={closeBtnStyle}>
+            <svg width="22" height="22" viewBox="0 0 24 24" fill="none">
+              <path d="M18 6L6 18" stroke="#90A1B9" strokeWidth="2" strokeLinecap="round"/>
+              <path d="M6 6L18 18" stroke="#90A1B9" strokeWidth="2" strokeLinecap="round"/>
             </svg>
           </button>
-          <div style={titleGroupStyle}>
-            <h1 style={projectTitleStyle}>New Solar Project</h1>
-            <div style={subTitleGroupStyle}>
-              <span style={projectSubTitleStyle}>Customer & Site</span>
-              <span style={blueDotStyle} />
-              <span style={stepIndicatorStyle}>Step {currentStep}</span>
+          <div>
+            <div style={titleStyle}>New Solar Project</div>
+            <div style={subTitleStyle}>
+              <span style={{ color: '#718096', fontSize: '12px', fontFamily: 'Urbanist, sans-serif' }}>{activeGroup.label}</span>
+              <span style={dotStyle}/>
+              <span style={{ color: '#718096', fontSize: '12px', fontFamily: 'Urbanist, sans-serif' }}>Step {currentStep}</span>
             </div>
           </div>
         </div>
 
-        {/* CENTER SECTION */}
-        <nav style={progressNavStyle}>
-          {steps.map((s, index) => {
-            const isActive = s.number === currentStep;
-            const iconColor = isActive ? '#FFFFFF' : '#718096';
-            
+        {/* CENTER: 4-group pill nav */}
+        <nav style={navStyle}>
+          {GROUPS.map((group, idx) => {
+            const isActive = group.id === activeGroupId;
+            const isDone   = group.id < activeGroupId;
+            const iconColor = isActive ? '#FFFFFF' : isDone ? '#22C55E' : '#718096';
+
             return (
-              <React.Fragment key={s.number}>
-                <div style={isActive ? activeSegmentStyle : inactiveSegmentStyle}>
-                  {s.icon(iconColor)}
-                  <span style={isActive ? activeLabelStyle : inactiveLabelStyle}>
-                    {s.label}
+              <React.Fragment key={group.id}>
+                <div style={isActive ? activeItemStyle : isDone ? doneItemStyle : idleItemStyle}>
+                  {isDone ? <CheckIcon /> : group.icon(iconColor)}
+                  <span style={isActive ? activeTxtStyle : isDone ? doneTxtStyle : idleTxtStyle}>
+                    {group.label}
                   </span>
                 </div>
-                {index < steps.length - 1 && <div style={connectorBarStyle} />}
+
+                {idx < GROUPS.length - 1 && (
+                  <div style={{ ...connStyle, background: isDone ? '#22C55E' : '#E2E8F0' }} />
+                )}
               </React.Fragment>
             );
           })}
         </nav>
 
-        {/* RIGHT SECTION */}
-        <div style={rightSectionStyle}>
-          <button onClick={onSaveDraft} style={saveDraftButtonStyle}>
-            <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none">
+        {/* RIGHT: save draft */}
+        <div style={rightStyle}>
+          <button onClick={onSaveDraft} style={saveBtnStyle}>
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none">
               <path d="M8 18L11 21L16 16" stroke="white" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round"/>
-              <path d="M20 17.6073C21.4937 17.0221 23 15.6889 23 13C23 9 19.6667 8 18 8C18 6 18 2 12 2C6 2 6 6 6 8C4.33333 8 1 9 1 13C1 15.6889 2.50628 17.0221 4 17.6073" stroke="white" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round"/>
+              <path d="M20 17.607C21.494 17.022 23 15.689 23 13c0-4-3.333-5-5-5 0-2 0-6-6-6S6 6 6 8C4.333 8 1 9 1 13c0 2.689 1.506 4.022 3 4.607" stroke="white" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round"/>
             </svg>
-            <span style={saveDraftTextStyle}>Save Draft</span>
+            <span style={{ color: '#FFF', fontFamily: 'Urbanist, sans-serif', fontSize: '13px', fontWeight: '600' }}>Save Draft</span>
           </button>
         </div>
+
       </div>
 
-      {/* BLUE PROGRESS LINE */}
-      <div style={progressBarContainerStyle}>
-        <div style={{ ...progressFillStyle, width: `${progressPercentage}%` }} />
-      </div>
-
-      {/* THREE DOTS CONTAINER (Placed Bottom after the line) */}
-      <div style={dotContainerLayout}>
-          {[1, 2, 3].map((dot) => (
-              <div 
-                  key={dot} 
-                  style={dot === currentStep ? activeDotStyle : inactiveDotStyle} 
-              />
-          ))}
-      </div>
+      {/* ── Thin accent line ── */}
+      <div style={accentLineStyle}/>
     </div>
   );
 };
 
-// --- Styles ---
+// ── Styles ──────────────────────────────────────────────────────────────────
 
-const mainContainerStyle = {
-  display: 'flex',
-  flexDirection: 'column',
-  width: '100%',
-  background: 'white',
+const wrapStyle = {
+  width: '100%', background: '#FFFFFF',
+  boxShadow: '0 1px 0 0 rgba(45,55,72,0.06)',
   boxSizing: 'border-box',
 };
 
-const navigationRowStyle = {
-  display: 'flex',
-  height: '84px',
-  padding: '0 40px',
-  justifyContent: 'space-between',
-  alignItems: 'center',
+const rowStyle = {
+  display: 'flex', height: '72px', padding: '0 32px',
+  alignItems: 'center', justifyContent: 'space-between',
 };
 
-/* Left Section */
-const leftSectionStyle = { display: 'flex', alignItems: 'center', gap: '20px' };
-const closeButtonStyle = { background: 'none', border: 'none', cursor: 'pointer', padding: 0 };
-const titleGroupStyle = { display: 'flex', flexDirection: 'column', gap: '1px' };
-const projectTitleStyle = { margin: 0, color: '#222F43', fontFamily: 'Urbanist', fontSize: '15px', fontWeight: '700' };
-const subTitleGroupStyle = { display: 'flex', alignItems: 'center', gap: '6px' };
-const projectSubTitleStyle = { color: '#718096', fontSize: '12px', fontWeight: '400', fontFamily: 'Urbanist' };
-const blueDotStyle = { width: '4px', height: '4px', backgroundColor: '#4E61F6', borderRadius: '50%' };
-const stepIndicatorStyle = { color: '#718096', fontSize: '12px', fontWeight: '400', fontFamily: 'Urbanist' };
+const leftStyle  = { display: 'flex', alignItems: 'center', gap: '16px', minWidth: '180px' };
+const rightStyle = { display: 'flex', alignItems: 'center', minWidth: '140px', justifyContent: 'flex-end' };
 
-/* Center Progress Pill */
-const progressNavStyle = {
-  display: 'flex',
-  width: '705px',
-  height: '46px',
-  padding: '0 4px',
-  alignItems: 'center',
-  borderRadius: '33554400px',
-  border: '1px solid rgba(45, 55, 72, 0.06)',
-  background: 'rgba(247, 250, 252, 0.30)',
-  boxSizing: 'border-box'
+const closeBtnStyle = {
+  background: 'none', border: 'none', cursor: 'pointer', padding: 0,
+  display: 'flex', alignItems: 'center', justifyContent: 'center',
+  width: 32, height: 32, borderRadius: 8,
 };
 
-const commonSegmentStyle = {
-  display: 'flex',
-  alignItems: 'center',
-  gap: '8px',
-  height: '38px',
-  padding: '0 16px',
-  borderRadius: '36px',
-  boxSizing: 'border-box'
+const titleStyle = {
+  margin: 0, fontFamily: 'Urbanist, sans-serif', fontSize: '14px',
+  fontWeight: '700', color: '#222F43', lineHeight: 1.3,
 };
 
-const activeSegmentStyle = {
-  ...commonSegmentStyle,
+const subTitleStyle = { display: 'flex', alignItems: 'center', gap: '6px', marginTop: '2px' };
+
+const dotStyle = {
+  width: '3px', height: '3px', borderRadius: '50%',
+  background: '#4E61F6', display: 'inline-block', flexShrink: 0,
+};
+
+/* Nav pill container */
+const navStyle = {
+  display: 'flex', alignItems: 'center',
+  height: '46px', padding: '4px 6px',
+  borderRadius: '100px',
+  border: '1px solid rgba(45,55,72,0.08)',
+  background: 'rgba(247,250,252,0.60)',
+  gap: '2px',
+  boxSizing: 'border-box',
+};
+
+/* Shared base for items */
+const baseItemStyle = {
+  display: 'flex', alignItems: 'center', gap: '7px',
+  height: '38px', padding: '0 16px',
+  borderRadius: '100px', boxSizing: 'border-box',
+  whiteSpace: 'nowrap',
+};
+
+const activeItemStyle = {
+  ...baseItemStyle,
   background: '#131927',
-  boxShadow: '0 1px 3px 0 rgba(0, 0, 0, 0.10)'
+  boxShadow: '0 1px 4px rgba(0,0,0,0.18)',
 };
 
-const inactiveSegmentStyle = {
-  ...commonSegmentStyle,
-  backgroundColor: 'transparent'
+const doneItemStyle = {
+  ...baseItemStyle,
+  background: 'rgba(34,197,94,0.07)',
 };
 
-const connectorBarStyle = {
-  width: '24px',
-  height: '2px',
-  borderRadius: '33554400px',
-  background: '#E6E6E6',
-  margin: '0 4px'
+const idleItemStyle = {
+  ...baseItemStyle,
+  background: 'transparent',
 };
 
-const activeLabelStyle = { color: '#FFFFFF', fontFamily: 'Urbanist', fontSize: '14px', fontWeight: '600' };
-const inactiveLabelStyle = { color: '#718096', fontFamily: 'Urbanist', fontSize: '14px', fontWeight: '600' };
-
-const rightSectionStyle = { display: 'flex', alignItems: 'center' };
-const saveDraftButtonStyle = {
-  display: 'flex',
-  height: '44px',
-  padding: '0 24px',
-  justifyContent: 'center',
-  alignItems: 'center',
-  borderRadius: '12px',
-  background: '#4E61F6',
-  border: 'none',
-  cursor: 'pointer',
-  gap: '8px'
-};
-const saveDraftTextStyle = { color: '#FFF', fontFamily: 'Urbanist', fontSize: '14px', fontWeight: '600' };
-
-/* Blue Progress Line */
-const progressBarContainerStyle = {
-  width: '100%',
-  height: '2px',
-  background: '#EDF2F7',
+const activeTxtStyle = {
+  fontFamily: 'Urbanist, sans-serif', fontSize: '13px',
+  fontWeight: '600', color: '#FFFFFF',
 };
 
-const progressFillStyle = {
-  height: '100%',
-  background: '#4E61F6',
-  transition: 'width 0.4s ease-in-out'
+const doneTxtStyle = {
+  fontFamily: 'Urbanist, sans-serif', fontSize: '13px',
+  fontWeight: '600', color: '#22C55E',
 };
 
-/* --- THREE DOTS LAYOUT (Exact specs provided) --- */
-
-const dotContainerLayout = {
-    display: 'flex',
-    height: '27px',
-    justifyContent: 'center',
-    alignItems: 'center',
-    gap: '8px',
-    alignSelf: 'stretch',
-    borderBottom: '1px solid #F8FAFC',
-    background: '#FFF'
+const idleTxtStyle = {
+  fontFamily: 'Urbanist, sans-serif', fontSize: '13px',
+  fontWeight: '500', color: '#90A1B9',
 };
 
-const activeDotStyle = {
-    width: '20px',
-    height: '6px',
-    borderRadius: '33554400px',
-    background: '#4E61F6',
-    transition: 'all 0.3s ease-in-out'
+const connStyle = {
+  width: '24px', height: '1.5px', borderRadius: '100px',
+  flexShrink: 0, transition: 'background 0.3s',
 };
 
-const inactiveDotStyle = {
-    width: '6px',
-    height: '6px',
-    borderRadius: '33554400px',
-    background: '#E6E6E6',
-    transition: 'all 0.3s ease-in-out'
+const saveBtnStyle = {
+  display: 'flex', height: '38px', padding: '0 18px',
+  alignItems: 'center', gap: '7px',
+  borderRadius: '10px', background: '#4E61F6',
+  border: 'none', cursor: 'pointer',
+};
+
+const accentLineStyle = {
+  width: '100%', height: '2px', background: '#F1F5F9',
 };
 
 export default UpperProgressBar;

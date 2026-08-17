@@ -8,9 +8,8 @@ const containerStyle = {
   flexDirection: 'column',
   alignItems: 'center',
   gap: '14px',
-  padding: '40px 0',
-  backgroundColor: '#F8FAFC',
-  minHeight: '100vh',
+  padding: '4px 0 24px',
+  backgroundColor: '#FFFFFF',
   boxSizing: 'border-box',
 };
 
@@ -19,12 +18,12 @@ const headerSectionStyle = {
   flexDirection: 'column',
   alignItems: 'center',
   width: '100%',
-  marginBottom: '10px'
+  marginBottom: '8px'
 };
 
 const formCardStyle = {
   display: 'flex',
-  width: '1093px',
+  width: '100%',
   padding: '40px',
   flexDirection: 'column',
   borderRadius: '24px',

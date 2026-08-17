@@ -1,5 +1,14 @@
-import React, { useState } from 'react';
+import React, { useState, useRef, useCallback, useEffect } from 'react';
 import L from 'leaflet';
+
+// ─── Nearmap imagery view directions ──────────────────────────────────────────
+const IMAGERY_DIRECTIONS = [
+  { key: 'vertical', glyph: '⬇', label: 'Top-down', hint: 'Top-down (vertical)' },
+  { key: 'north',    glyph: '↑', label: 'North',    hint: 'View from the north' },
+  { key: 'east',     glyph: '→', label: 'East',     hint: 'View from the east'  },
+  { key: 'south',    glyph: '↓', label: 'South',    hint: 'View from the south' },
+  { key: 'west',     glyph: '←', label: 'West',     hint: 'View from the west'  },
+];
 
 // ─── Provider Icons (20×20) ───────────────────────────────────────────────────
 const ProviderIcon = ({ id, size = 20 }) => {
@@ -56,6 +65,15 @@ const providers = [
   { id: 'Mapbox',        label: 'Mapbox',        desc: 'Customisable maps & satellite imagery',        tag: 'API Key',      tagType: 'blue',   iconBg: 'rgba(107,69,214,0.09)'  },
   { id: 'ESRI ArcGIS',  label: 'ESRI ArcGIS',  desc: 'Enterprise GIS & world imagery basemaps',      tag: 'Subscription', tagType: 'orange', iconBg: 'rgba(0,122,194,0.09)'   },
 ];
+
+// ─── Small filled checkmark used to mark the selected row in a dropdown list ──
+const CheckDot = () => (
+  <div style={{ display:'flex', width:'16px', height:'16px', justifyContent:'center', alignItems:'center', flexShrink:0, borderRadius:'9999px', background:'#4E61F6' }}>
+    <svg xmlns="http://www.w3.org/2000/svg" width="10" height="10" viewBox="0 0 10 10" fill="none">
+      <path d="M8.33366 2.5L3.75033 7.08333L1.66699 5" stroke="white" strokeWidth="1.25" strokeLinecap="round" strokeLinejoin="round"/>
+    </svg>
+  </div>
+);
 
 // ─── Tag Badge ────────────────────────────────────────────────────────────────
 const TagBadge = ({ type, label }) => {
@@ -120,36 +138,233 @@ const BottomToolbar = ({
   onRecalculate,
   activeMap,
   onCancelTrimmer,   // ← new: called when Select/Pointer is clicked
+  // ── Nearmap imagery view/date (only meaningful while Nearmap coverage exists) ──
+  showImageryControls,
+  nearmapDirection, setNearmapDirection,
+  nearmapDates = [], nearmapDatesLoading,
+  nearmapCaptureDate, setNearmapCaptureDate,
 }) => {
   const [showMapMenu, setShowMapMenu] = useState(false);
+  const [showImageryMenu, setShowImageryMenu] = useState(false);
   const [activeTool, setActiveTool]   = useState(null);
 
-  // ── Select: disable all draw modes, cancel tree trimmer, restore cursor ───
+  const currentImageryDir = IMAGERY_DIRECTIONS.find((d) => d.key === nearmapDirection) || IMAGERY_DIRECTIONS[0];
+  const hasImageryDateHistory = nearmapDates.length > 1;
+  const imageryDateLabel = nearmapDatesLoading ? '…' : (nearmapCaptureDate || nearmapDates[0]?.captureDate || 'Latest');
+
+  // ── Continuous-line state ─────────────────────────────────────────────────
+  // Holds { vertices[], polyline, hintLine, off() } while a line is being drawn
+  const lineRef = useRef(null);
+
+  // Finalize the current line: fire pm:create so MeasurementEngine measures it,
+  // then tear down the custom draw listeners.
+  const finalizeLine = useCallback((save = true) => {
+    const s = lineRef.current;
+    if (!s) return;
+    lineRef.current = null;
+
+    s.off();                                                // remove map listeners
+    activeMap?.doubleClickZoom?.enable();
+    if (activeMap) activeMap.getContainer().style.cursor = '';
+
+    if (s.hintLine) {
+      try { activeMap.removeLayer(s.hintLine); } catch (_) {}
+    }
+
+    // Always remove in-progress vertex dots — MeasurementEngine will re-render
+    // them via syncVertexDots() once the final polyline is measured.
+    s.vertexMarkers?.forEach(mk => { try { activeMap.removeLayer(mk); } catch (_) {} });
+
+    if (save && s.polyline && s.vertices.length >= 2) {
+      // noAutoRestart tells MeasurementEngine not to restart geoman's Line draw
+      activeMap.fire('pm:create', { layer: s.polyline, shape: 'Line', noAutoRestart: true });
+    } else if (s.polyline) {
+      try { activeMap.removeLayer(s.polyline); } catch (_) {}
+    }
+  }, [activeMap]);
+
+  // Start a fresh continuous line-drawing session.
+  // Every map click adds a vertex; double-click de-duplicates; only Select saves.
+  const startContinuousLine = useCallback(() => {
+    if (!activeMap) return;
+
+    finalizeLine(false);                   // cancel any previous in-progress line
+    activeMap.pm.disableDraw();
+    activeMap.pm.disableGlobalEditMode();
+    activeMap.pm.disableGlobalDragMode();
+    activeMap.doubleClickZoom?.disable();  // prevent zoom-in on double-click
+    activeMap.getContainer().style.cursor = 'crosshair';
+
+    const state = { vertices: [], polyline: null, hintLine: null, vertexMarkers: [], off: null };
+
+    const SNAP_PX = 14;  // snap-to-vertex radius in pixels
+    const MIN_PX  = 10;  // minimum segment length in pixels
+
+    const pxDist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
+
+    // All latlng vertices from already-finalized polylines on the map
+    const existingVertices = () => {
+      const verts = [];
+      activeMap.eachLayer(l => {
+        if (!(l instanceof L.Polyline)) return;
+        if (l === state.polyline || l === state.hintLine) return;
+        const lls = l.getLatLngs();
+        (Array.isArray(lls[0]) ? lls.flat() : lls).forEach(ll => verts.push(ll));
+      });
+      return verts;
+    };
+
+    // Add a green vertex dot at a given latlng
+    const addVertexMarker = (latlng) => {
+      const mk = L.circleMarker(latlng, {
+        radius: 5, color: '#fff', weight: 2,
+        fillColor: '#22C55E', fillOpacity: 1,
+        interactive: false, pane: 'shadowPane',
+      }).addTo(activeMap);
+      state.vertexMarkers.push(mk);
+    };
+
+    const removeAllVertexMarkers = () => {
+      state.vertexMarkers.forEach(mk => { try { activeMap.removeLayer(mk); } catch (_) {} });
+      state.vertexMarkers = [];
+    };
+
+    const redraw = () => {
+      if (state.vertices.length < 2) return;
+      if (state.polyline) {
+        state.polyline.setLatLngs(state.vertices);
+      } else {
+        state.polyline = L.polyline(state.vertices, {
+          color: '#22C55E', weight: 2.5, opacity: 1, dashArray: '8 4',
+        }).addTo(activeMap);
+      }
+    };
+
+    const onClick = (e) => {
+      const clickPx = activeMap.latLngToContainerPoint(e.latlng);
+
+      // 1. Snap: find nearest vertex within SNAP_PX (finalized lines first, then current line)
+      let finalLatLng = e.latlng;
+      for (const ll of existingVertices()) {
+        if (pxDist(clickPx, activeMap.latLngToContainerPoint(ll)) < SNAP_PX) {
+          finalLatLng = ll; break;
+        }
+      }
+      if (finalLatLng === e.latlng) {
+        for (let i = 0; i < state.vertices.length; i++) {
+          const vPx = activeMap.latLngToContainerPoint(L.latLng(state.vertices[i][0], state.vertices[i][1]));
+          if (pxDist(clickPx, vPx) < SNAP_PX) {
+            finalLatLng = L.latLng(state.vertices[i][0], state.vertices[i][1]); break;
+          }
+        }
+      }
+
+      const finalPx = activeMap.latLngToContainerPoint(finalLatLng);
+
+      // 2. Reject if too close to last vertex (prevents side-by-side vertices)
+      if (state.vertices.length > 0) {
+        const last = state.vertices[state.vertices.length - 1];
+        const lastPx = activeMap.latLngToContainerPoint(L.latLng(last[0], last[1]));
+        if (pxDist(finalPx, lastPx) < MIN_PX) return;
+      }
+
+      // 3. Commit vertex
+      state.vertices.push([finalLatLng.lat, finalLatLng.lng]);
+      addVertexMarker(finalLatLng);
+      redraw();
+    };
+
+    const onMouseMove = (e) => {
+      if (state.vertices.length === 0) return;
+      const preview = [...state.vertices, [e.latlng.lat, e.latlng.lng]];
+      if (state.hintLine) {
+        state.hintLine.setLatLngs(preview);
+      } else {
+        state.hintLine = L.polyline(preview, {
+          color: '#F59E0B', weight: 2, dashArray: '6 4', opacity: 0.7,
+        }).addTo(activeMap);
+      }
+    };
+
+    // Leaflet fires 'click' twice before 'dblclick' — undo the duplicate vertex
+    const onDblClick = () => {
+      if (state.vertices.length > 0) {
+        state.vertices.pop();
+        // Remove the last vertex marker too
+        const last = state.vertexMarkers.pop();
+        if (last) { try { activeMap.removeLayer(last); } catch (_) {} }
+        if (state.polyline) {
+          if (state.vertices.length >= 2) state.polyline.setLatLngs(state.vertices);
+          else { try { activeMap.removeLayer(state.polyline); } catch (_) {} state.polyline = null; }
+        }
+      }
+    };
+
+    activeMap.on('click', onClick);
+    activeMap.on('mousemove', onMouseMove);
+    activeMap.on('dblclick', onDblClick);
+
+    state.off = () => {
+      activeMap.off('click', onClick);
+      activeMap.off('mousemove', onMouseMove);
+      activeMap.off('dblclick', onDblClick);
+    };
+
+    lineRef.current = state;
+  }, [activeMap, finalizeLine]);
+
+  // Cleanup on unmount — discard any in-progress line silently
+  useEffect(() => () => finalizeLine(false), []); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // ── Select: finalize line, disable all draw modes, restore cursor ─────────
   const handleSelect = () => {
+    finalizeLine(true);  // save the line when switching to Select
     if (activeMap?.pm) {
       activeMap.pm.disableDraw();
       activeMap.pm.disableGlobalEditMode();
       activeMap.pm.disableGlobalDragMode();
       activeMap.getContainer().style.cursor = '';
     }
-    // Cancel the tree trimmer eraser if it is active
     if (onCancelTrimmer) onCancelTrimmer();
     setActiveTool('select');
   };
 
-  // ── Smart Undo ────────────────────────────────────────────────────────────
-  const handleUndo = () => {
-    if (activeMap) {
-      const drawn = getDrawnLayers(activeMap);
-      if (drawn.length > 0) {
-        removeLayerFully(activeMap, drawn[drawn.length - 1]);
-        if (onUndo) onUndo();
+  // ── Undo: remove last in-progress vertex, or pop App.jsx history ─────────
+  const handleUndo = useCallback(() => {
+    const s = lineRef.current;
+    if (s && s.vertices.length > 0) {
+      s.vertices.pop();
+      const mk = s.vertexMarkers.pop();
+      if (mk) { try { activeMap.removeLayer(mk); } catch (_) {} }
+      if (s.polyline) {
+        if (s.vertices.length >= 2) {
+          s.polyline.setLatLngs(s.vertices);
+        } else {
+          try { activeMap.removeLayer(s.polyline); } catch (_) {}
+          s.polyline = null;
+        }
       }
+    } else {
+      if (onUndo) onUndo();
     }
-  };
+  }, [activeMap, onUndo]);
+
+  // ── Ctrl+Z / Cmd+Z global shortcut ───────────────────────────────────────
+  useEffect(() => {
+    const onKeyDown = (e) => {
+      if (!(e.ctrlKey || e.metaKey) || e.key !== 'z') return;
+      const tag = e.target?.tagName;
+      if (tag === 'INPUT' || tag === 'TEXTAREA') return;
+      e.preventDefault();
+      handleUndo();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [handleUndo]);
 
   // ── Smart Clear ───────────────────────────────────────────────────────────
   const handleClear = () => {
+    finalizeLine(false);  // discard any in-progress line (clear = fresh start)
     if (activeMap) {
       const orphanLabels = [];
       activeMap.eachLayer((l) => { if (l._isObstructionLabel) orphanLabels.push(l); });
@@ -174,7 +389,7 @@ const BottomToolbar = ({
     {
       id: 'area',
       title: 'Draw Area',
-      action: () => { if (onDrawArea) onDrawArea(); setActiveTool('area'); },
+      action: () => { finalizeLine(false); if (onDrawArea) onDrawArea(); setActiveTool('area'); },
       icon: (
         <svg width="20" height="20" viewBox="0 0 20 20" fill="none">
           <path d="M4.167 1.667V6.667M1.667 4.167H6.667" stroke="#9EA2AE" strokeLinecap="round" strokeLinejoin="round"/>
@@ -185,7 +400,7 @@ const BottomToolbar = ({
     {
       id: 'line',
       title: 'Draw Line',
-      action: () => { if (onDrawLine) onDrawLine(); setActiveTool('line'); },
+      action: () => { startContinuousLine(); setActiveTool('line'); },
       icon: (
         <svg width="20" height="20" viewBox="0 0 20 20" fill="none">
           <path d="M12.166 17.061L6.361 18.139C5.248 18.345 4.691 18.449 4.371 18.128C4.05 17.808 4.153 17.251 4.36 16.138L5.438 10.333C5.611 9.402 5.697 8.937 6.004 8.655C6.311 8.374 6.872 8.319 7.994 8.21C9.076 8.104 10.099 7.733 11.166 6.667L15.833 11.333C14.766 12.4 14.395 13.423 14.289 14.505C14.179 15.627 14.124 16.188 13.843 16.495C13.562 16.802 13.097 16.888 12.166 17.061Z" stroke="#9EA2AE" strokeLinejoin="round"/>
@@ -230,78 +445,194 @@ const BottomToolbar = ({
       fontFamily: 'Urbanist, sans-serif',
     }}>
 
-      {/* ── Map Provider Popover ─────────────────────────────────────────────── */}
-      {showMapMenu && (
-        <div style={{
-          position: 'absolute', bottom: 'calc(100% + 12px)', left: '0',
-          display: 'flex', width: '346px', padding: '5px', flexDirection: 'column',
-          alignItems: 'flex-start', borderRadius: '12px',
-          border: '1px solid #F1F5F9', background: '#FFF',
-          boxShadow: '0 12px 40px 0 rgba(0,0,0,0.15)', boxSizing: 'border-box',
-        }}>
-          <div style={{ color:'#90A1B9', fontFamily:'Urbanist,sans-serif', fontSize:'10px', fontWeight:400, lineHeight:'16px', letterSpacing:'0.8px', textTransform:'uppercase', padding:'8px 12px 4px 12px' }}>
-            Select Map Provider
-          </div>
-          {providers.map((p) => {
-            const sel = mapSource === p.id;
-            return (
-              <div key={p.id} onClick={() => { setMapSource(p.id); setShowMapMenu(false); }}
-                style={{
-                  display:'flex', height:'56px', padding:'0 12px', alignItems:'center', gap:'12px',
-                  flexShrink:0, alignSelf:'stretch', borderRadius: sel ? '12px' : '0',
-                  borderBottom:'1px solid #F8FAFC', background: sel ? '#F1F3FF' : 'transparent',
-                  cursor:'pointer', boxSizing:'border-box', transition:'background 0.15s',
-                }}
-              >
-                <div style={{ display:'flex', width:'32px', height:'32px', justifyContent:'center', alignItems:'center', flexShrink:0, borderRadius:'12px', background:p.iconBg }}>
-                  <ProviderIcon id={p.id} size={16} />
-                </div>
-                <div style={{ flex:1, minWidth:0 }}>
-                  <div style={{ color:'#131927', fontFamily:'Urbanist,sans-serif', fontSize:'12px', fontWeight:400, lineHeight:'19.2px' }}>{p.label}</div>
-                  <div style={{ color:'#90A1B9', fontFamily:'Urbanist,sans-serif', fontSize:'10px', fontWeight:400, lineHeight:'16px', whiteSpace:'nowrap', overflow:'hidden', textOverflow:'ellipsis' }}>{p.desc}</div>
-                </div>
-                <TagBadge type={p.tagType} label={p.tag} />
-                {sel && (
-                  <div style={{ display:'flex', width:'16px', height:'16px', justifyContent:'center', alignItems:'center', flexShrink:0, borderRadius:'9999px', background:'#4E61F6' }}>
-                    <svg xmlns="http://www.w3.org/2000/svg" width="10" height="10" viewBox="0 0 10 10" fill="none">
-                      <path d="M8.33366 2.5L3.75033 7.08333L1.66699 5" stroke="white" strokeWidth="1.25" strokeLinecap="round" strokeLinejoin="round"/>
-                    </svg>
+      {/* ── Map Source: button + popover share a positioning wrapper ────────── */}
+      <div style={{ position: 'relative', flexShrink: 0 }}>
+        {showMapMenu && (
+          <div style={{
+            position: 'absolute', bottom: 'calc(100% + 12px)', left: '0',
+            display: 'flex', width: '346px', padding: '5px', flexDirection: 'column',
+            alignItems: 'flex-start', borderRadius: '12px',
+            border: '1px solid #F1F5F9', background: '#FFF',
+            boxShadow: '0 12px 40px 0 rgba(0,0,0,0.15)', boxSizing: 'border-box',
+          }}>
+            <div style={{ color:'#90A1B9', fontFamily:'Urbanist,sans-serif', fontSize:'10px', fontWeight:400, lineHeight:'16px', letterSpacing:'0.8px', textTransform:'uppercase', padding:'8px 12px 4px 12px' }}>
+              Select Map Provider
+            </div>
+            {providers.map((p) => {
+              const sel = mapSource === p.id;
+              return (
+                <div key={p.id} onClick={() => { setMapSource(p.id); setShowMapMenu(false); }}
+                  style={{
+                    display:'flex', height:'56px', padding:'0 12px', alignItems:'center', gap:'12px',
+                    flexShrink:0, alignSelf:'stretch', borderRadius: sel ? '12px' : '0',
+                    borderBottom:'1px solid #F8FAFC', background: sel ? '#F1F3FF' : 'transparent',
+                    cursor:'pointer', boxSizing:'border-box', transition:'background 0.15s',
+                  }}
+                >
+                  <div style={{ display:'flex', width:'32px', height:'32px', justifyContent:'center', alignItems:'center', flexShrink:0, borderRadius:'12px', background:p.iconBg }}>
+                    <ProviderIcon id={p.id} size={16} />
                   </div>
-                )}
+                  <div style={{ flex:1, minWidth:0 }}>
+                    <div style={{ color:'#131927', fontFamily:'Urbanist,sans-serif', fontSize:'12px', fontWeight:400, lineHeight:'19.2px' }}>{p.label}</div>
+                    <div style={{ color:'#90A1B9', fontFamily:'Urbanist,sans-serif', fontSize:'10px', fontWeight:400, lineHeight:'16px', whiteSpace:'nowrap', overflow:'hidden', textOverflow:'ellipsis' }}>{p.desc}</div>
+                  </div>
+                  <TagBadge type={p.tagType} label={p.tag} />
+                  {sel && (
+                    <div style={{ display:'flex', width:'16px', height:'16px', justifyContent:'center', alignItems:'center', flexShrink:0, borderRadius:'9999px', background:'#4E61F6' }}>
+                      <svg xmlns="http://www.w3.org/2000/svg" width="10" height="10" viewBox="0 0 10 10" fill="none">
+                        <path d="M8.33366 2.5L3.75033 7.08333L1.66699 5" stroke="white" strokeWidth="1.25" strokeLinecap="round" strokeLinejoin="round"/>
+                      </svg>
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+            <div style={{ padding:'10px 12px 6px 12px', color:'#90A1B9', fontFamily:'Urbanist,sans-serif', fontSize:'10px', fontWeight:400, lineHeight:'16px' }}>
+              API keys & subscriptions are configured in{' '}
+              <span style={{ color:'#4E61F6', cursor:'pointer', fontSize:'10px' }}>Settings → Integrations</span>
+            </div>
+          </div>
+        )}
+
+        <div onClick={() => setShowMapMenu(!showMapMenu)}
+          style={{
+            display:'flex', width:'110px', height:'50px', paddingLeft:'10px',
+            alignItems:'center', gap:'6px', borderRadius:'12px',
+            border:'1px solid rgba(255,255,255,0.60)',
+            background: showMapMenu ? '#E6F4FF' : '#FFF',
+            boxShadow:'0 20px 25px -5px rgba(0,0,0,0.10), 0 8px 10px -6px rgba(0,0,0,0.10)',
+            cursor:'pointer', boxSizing:'border-box', flexShrink:0, transition:'background 0.15s',
+          }}
+        >
+          <div style={{ flexShrink:0, display:'flex', alignItems:'center' }}>
+            <ProviderIcon id={currentProvider.id} size={20} />
+          </div>
+          <span style={{ color:'#131927', fontFamily:'Urbanist,sans-serif', fontSize:'12px', fontWeight:400, lineHeight:'12px', flex:1, overflow:'hidden', textOverflow:'ellipsis', whiteSpace:'nowrap' }}>
+            {currentProvider.label.split(' ')[0]}
+          </span>
+          <div style={{ paddingRight:'10px', display:'flex', alignItems:'center', flexShrink:0 }}>
+            <svg xmlns="http://www.w3.org/2000/svg" width="12" height="12" viewBox="0 0 12 12" fill="none"
+              style={{ transform: showMapMenu ? 'rotate(180deg)' : 'none', transition:'transform 0.2s' }}>
+              <path d="M9 7.5L6 4.5L3 7.5" stroke="#90A1B9" strokeWidth="1.25" strokeLinecap="round" strokeLinejoin="round"/>
+            </svg>
+          </div>
+        </div>
+      </div>
+
+      {/* ── Imagery View/Date: button + popover, only when Nearmap coverage exists ── */}
+      {showImageryControls && (
+        <div style={{ position: 'relative', flexShrink: 0 }}>
+          {showImageryMenu && (
+            <div style={{
+              position: 'absolute', bottom: 'calc(100% + 12px)', left: '0',
+              display: 'flex', width: '250px', padding: '12px', flexDirection: 'column', gap: '12px',
+              borderRadius: '12px', border: '1px solid #F1F5F9', background: '#FFF',
+              boxShadow: '0 12px 40px 0 rgba(0,0,0,0.15)', boxSizing: 'border-box',
+            }}>
+              <div>
+                <div style={{ color:'#90A1B9', fontFamily:'Urbanist,sans-serif', fontSize:'10px', fontWeight:600, letterSpacing:'0.6px', textTransform:'uppercase', marginBottom:'6px' }}>
+                  View Direction
+                </div>
+                <div style={{ display:'flex', gap:'4px' }}>
+                  {IMAGERY_DIRECTIONS.map((d) => {
+                    const active = nearmapDirection === d.key;
+                    return (
+                      <button key={d.key} title={d.hint} onClick={() => setNearmapDirection(d.key)}
+                        style={{
+                          flex:1, height:'30px', borderRadius:'8px', border:'none', cursor:'pointer',
+                          display:'flex', alignItems:'center', justifyContent:'center',
+                          fontSize:'13px', fontWeight:700, fontFamily:'inherit',
+                          background: active ? '#4E61F6' : '#F1F5F9',
+                          color: active ? '#fff' : '#62748E',
+                          transition:'background 0.15s, color 0.15s',
+                        }}
+                      >
+                        {d.glyph}
+                      </button>
+                    );
+                  })}
+                </div>
               </div>
-            );
-          })}
-          <div style={{ padding:'10px 12px 6px 12px', color:'#90A1B9', fontFamily:'Urbanist,sans-serif', fontSize:'10px', fontWeight:400, lineHeight:'16px' }}>
-            API keys & subscriptions are configured in{' '}
-            <span style={{ color:'#4E61F6', cursor:'pointer', fontSize:'10px' }}>Settings → Integrations</span>
+
+              {(hasImageryDateHistory || nearmapDatesLoading) && (
+                <div>
+                  <div style={{ color:'#90A1B9', fontFamily:'Urbanist,sans-serif', fontSize:'10px', fontWeight:600, letterSpacing:'0.6px', textTransform:'uppercase', marginBottom:'6px' }}>
+                    Imagery Date
+                  </div>
+                  {nearmapDatesLoading ? (
+                    <div style={{ fontSize:'11px', color:'#90A1B9', padding:'6px 0' }}>Loading dates…</div>
+                  ) : (
+                    <div style={{ display:'flex', flexDirection:'column', maxHeight:'176px', overflowY:'auto', border:'1px solid #F1F5F9', borderRadius:'8px' }}>
+                      <button onClick={() => setNearmapCaptureDate(null)}
+                        style={{
+                          display:'flex', alignItems:'center', justifyContent:'space-between',
+                          height:'32px', padding:'0 10px', border:'none', borderBottom:'1px solid #F8FAFC',
+                          background: !nearmapCaptureDate ? '#F1F3FF' : '#FFF',
+                          cursor:'pointer', fontFamily:'inherit', textAlign:'left', flexShrink:0,
+                        }}
+                      >
+                        <span style={{ fontSize:'11px', color:'#131927', fontWeight: !nearmapCaptureDate ? 600 : 400 }}>Latest</span>
+                        {!nearmapCaptureDate && <CheckDot/>}
+                      </button>
+                      {nearmapDates.map((d) => {
+                        const sel = nearmapCaptureDate === d.captureDate;
+                        return (
+                          <button key={d.id ?? d.captureDate} onClick={() => setNearmapCaptureDate(d.captureDate)}
+                            style={{
+                              display:'flex', alignItems:'center', justifyContent:'space-between',
+                              height:'32px', padding:'0 10px', border:'none', borderBottom:'1px solid #F8FAFC',
+                              background: sel ? '#F1F3FF' : '#FFF',
+                              cursor:'pointer', fontFamily:'inherit', textAlign:'left', flexShrink:0,
+                            }}
+                          >
+                            <span style={{ fontSize:'11px', color:'#131927', fontWeight: sel ? 600 : 400 }}>{d.captureDate}</span>
+                            {sel && <CheckDot/>}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {nearmapDirection !== 'vertical' && (
+                <div style={{ color:'#FF6900', background:'#FFF7ED', border:'1px solid #FFEDD4', borderRadius:'8px', padding:'8px 10px', fontSize:'10px', lineHeight:1.4 }}>
+                  Oblique view — imagery is angle-shifted from the rooftop, use for reference only.
+                </div>
+              )}
+            </div>
+          )}
+
+          <div onClick={() => setShowImageryMenu(v => !v)}
+            style={{
+              display:'flex', width:'128px', height:'50px', paddingLeft:'10px',
+              alignItems:'center', gap:'6px', borderRadius:'12px',
+              border:'1px solid rgba(255,255,255,0.60)',
+              background: showImageryMenu ? '#E6F4FF' : '#FFF',
+              boxShadow:'0 20px 25px -5px rgba(0,0,0,0.10), 0 8px 10px -6px rgba(0,0,0,0.10)',
+              cursor:'pointer', boxSizing:'border-box', flexShrink:0, transition:'background 0.15s',
+            }}
+          >
+            <div style={{ width:20, height:20, borderRadius:'6px', background:'rgba(78,97,246,0.10)', display:'flex', alignItems:'center', justifyContent:'center', fontSize:'12px', color:'#4E61F6', flexShrink:0 }}>
+              {currentImageryDir.glyph}
+            </div>
+            <div style={{ flex:1, minWidth:0, display:'flex', flexDirection:'column', justifyContent:'center', lineHeight:1.15 }}>
+              <span style={{ color:'#131927', fontFamily:'Urbanist,sans-serif', fontSize:'11px', fontWeight:400, whiteSpace:'nowrap', overflow:'hidden', textOverflow:'ellipsis' }}>
+                {currentImageryDir.label}
+              </span>
+              <span style={{ color:'#90A1B9', fontFamily:'Urbanist,sans-serif', fontSize:'9px', whiteSpace:'nowrap', overflow:'hidden', textOverflow:'ellipsis' }}>
+                {imageryDateLabel}
+              </span>
+            </div>
+            <div style={{ paddingRight:'8px', display:'flex', alignItems:'center', flexShrink:0 }}>
+              <svg xmlns="http://www.w3.org/2000/svg" width="12" height="12" viewBox="0 0 12 12" fill="none"
+                style={{ transform: showImageryMenu ? 'rotate(180deg)' : 'none', transition:'transform 0.2s' }}>
+                <path d="M9 7.5L6 4.5L3 7.5" stroke="#90A1B9" strokeWidth="1.25" strokeLinecap="round" strokeLinejoin="round"/>
+              </svg>
+            </div>
           </div>
         </div>
       )}
-
-      {/* ── Map Source Button ────────────────────────────────────────────────── */}
-      <div onClick={() => setShowMapMenu(!showMapMenu)}
-        style={{
-          display:'flex', width:'110px', height:'50px', paddingLeft:'10px',
-          alignItems:'center', gap:'6px', borderRadius:'12px',
-          border:'1px solid rgba(255,255,255,0.60)',
-          background: showMapMenu ? '#E6F4FF' : '#FFF',
-          boxShadow:'0 20px 25px -5px rgba(0,0,0,0.10), 0 8px 10px -6px rgba(0,0,0,0.10)',
-          cursor:'pointer', boxSizing:'border-box', flexShrink:0, transition:'background 0.15s',
-        }}
-      >
-        <div style={{ flexShrink:0, display:'flex', alignItems:'center' }}>
-          <ProviderIcon id={currentProvider.id} size={20} />
-        </div>
-        <span style={{ color:'#131927', fontFamily:'Urbanist,sans-serif', fontSize:'12px', fontWeight:400, lineHeight:'12px', flex:1, overflow:'hidden', textOverflow:'ellipsis', whiteSpace:'nowrap' }}>
-          {currentProvider.label.split(' ')[0]}
-        </span>
-        <div style={{ paddingRight:'10px', display:'flex', alignItems:'center', flexShrink:0 }}>
-          <svg xmlns="http://www.w3.org/2000/svg" width="12" height="12" viewBox="0 0 12 12" fill="none"
-            style={{ transform: showMapMenu ? 'rotate(180deg)' : 'none', transition:'transform 0.2s' }}>
-            <path d="M9 7.5L6 4.5L3 7.5" stroke="#90A1B9" strokeWidth="1.25" strokeLinecap="round" strokeLinejoin="round"/>
-          </svg>
-        </div>
-      </div>
 
       {/* ── Re-detect Button ─────────────────────────────────────────────────── */}
       <div onClick={() => { if (onRecalculate) onRecalculate(); }}
